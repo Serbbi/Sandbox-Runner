@@ -1,0 +1,6 @@
+auth:
+  enabled: true
+  rootUser: myuser
+  existingSecret: mongo-secret
+global:
+  defaultStorageClass: csi-sc-cinder

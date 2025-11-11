@@ -1,0 +1,5 @@
+auth:
+  username: myuser
+  existingPasswordSecret: rabbit-secret
+global:
+  defaultStorageClass: csi-sc-cinder

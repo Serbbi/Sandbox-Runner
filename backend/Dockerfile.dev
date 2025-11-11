@@ -1,0 +1,11 @@
+FROM eclipse-temurin:17-jdk-jammy AS development
+
+WORKDIR /backend
+
+CMD ["./gradlew", "clean", "bootJar"]
+
+COPY . .
+
+EXPOSE 3009
+
+CMD ["./gradlew", "bootRun"]

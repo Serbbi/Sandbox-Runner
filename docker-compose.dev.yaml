@@ -1,0 +1,92 @@
+version: '3' # Specify the version of Docker Compose syntax
+
+services:
+  #Backend App Service
+  backend:
+    container_name: backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    env_file: ./.env
+    ports:
+      - "${BACKEND_PORT}:${BACKEND_PORT}"
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - redis
+      - mongo
+    networks:
+      - internal
+  # React App Service
+  react:
+    build:
+      context: ./frontend # Specify the build context for the React app
+      dockerfile: Dockerfile.dev # Specify the Dockerfile for the React app
+    volumes:
+      - './frontend:/app' # Mount the frontend directory to the container
+      - '/app/node_modules' # Exclude the node_modules directory from the container
+    env_file: ./.env
+    ports:
+      - "${FRONTEND_PORT}:${FRONTEND_PORT}"
+    depends_on:
+      - rabbitmq # Depend on the RabbitMQ service
+      - redis # Depend on the Redis service
+      - mongo # Depend on the MongoDB service
+    networks:
+      - internal
+  
+  # RabbitMQ Service
+  rabbitmq:
+    image: 'rabbitmq:latest' # Use the latest RabbitMQ image from Docker Hub
+    restart: always # Automatically restart the container if it stops
+    hostname: rabbitmq # Assign a hostname to the container, useful for internal networking
+    env_file: ./.env
+    ports:
+      - '${RABBIT_MQ_PORT}:${RABBIT_MQ_PORT}' # Expose RabbitMQ's message broker port
+      - '${RABBIT_MQ_UI_PORT}:${RABBIT_MQ_UI_PORT}' # Expose RabbitMQ's management UI port
+    healthcheck: # Added this as a way to tell the Orchestrator that the rabbitmq is up and running
+      test: ["CMD", "rabbitmqctl", "status"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+  
+  # Redis Service
+  redis:
+    image: 'redis:latest' # Use the latest Redis image from Docker Hub
+    restart: always # Ensure the Redis service restarts automatically if it crashes
+    hostname: redis # Assign a hostname for internal networking
+    ports:
+      - '${REDIS_PORT}:${REDIS_PORT}' # Expose Redis port for external access
+    networks:
+      - internal
+  
+  # MongoDB Service
+  mongo:
+    image: 'mongo:latest' # Use the latest MongoDB image from Docker Hub
+    container_name: mongo # Name the container 'mongo' for easy reference
+    ports:
+      - '${MONGO_PORT}:${MONGO_PORT}' # Expose MongoDB's default port for database operations
+    env_file: ./.env
+    networks:
+      - internal
+
+  orchestrator:
+    build: 
+      context: ./orchestrator
+      dockerfile: Dockerfile.dev
+    depends_on:
+      rabbitmq:
+        condition: service_healthy # Check that rabbitmq is up and running before trying to connect to it
+    env_file: ./.env
+    volumes:
+      - ./orchestrator:/orchestrator
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+    

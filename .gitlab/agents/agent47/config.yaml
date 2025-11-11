@@ -1,0 +1,12 @@
+ci_access:
+  projects:
+    - id: rug-cs/courses/cloud-computing/2024-2025/students/group-18/group-18-project
+
+
+user_access:
+  access_as:
+    agent: {}
+  projects:
+    - id: rug-cs/courses/cloud-computing/2024-2025/students/group-18/group-18-project
+  groups:
+    - id: rug-cs/courses/cloud-computing/2024-2025/students/group-18

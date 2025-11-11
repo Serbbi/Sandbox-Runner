@@ -1,0 +1,12 @@
+# apiVersion: source.toolkit.fluxcd.io/v1
+# kind: GitRepository
+# metadata:
+#   name: backend-release
+#   namespace: default
+# spec:
+#   interval: 1m0s
+#   ref:
+#     branch: Iteration_2
+#   secretRef:
+#     name: flux-system
+#   url: https://gitlab.com/rug-cs/courses/cloud-computing/2024-2025/students/group-18/group-18-project.git

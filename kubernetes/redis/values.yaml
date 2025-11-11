@@ -1,0 +1,7 @@
+auth:
+  enabled: false
+  password: ""
+global:
+  defaultStorageClass: csi-sc-cinder
+replica:
+  replicaCount: 0

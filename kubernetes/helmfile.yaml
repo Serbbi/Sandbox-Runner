@@ -1,0 +1,41 @@
+releases:
+ - name: mongo-release
+   namespace: production
+   chart: oci://registry-1.docker.io/bitnamicharts/mongodb
+   version: 15.6.25
+   installed: true
+   values:
+    - mongo/values.yaml
+
+ - name: redis-release
+   namespace: production
+   chart: oci://registry-1.docker.io/bitnamicharts/redis
+   version: 20.1.4
+   installed: true
+   values:
+    - redis/values.yaml
+
+ - name: rabbitmq-release
+   namespace: production
+   chart: oci://registry-1.docker.io/bitnamicharts/rabbitmq
+   version: 15.0.1
+   installed: true
+   values: 
+    - rabbitmq/values.yaml
+
+ - name: frontend-release
+   namespace: production
+   chart: frontend
+   installed: true
+  
+ - name: backend-release
+   namespace: production
+   chart: backend
+   installed: true
+   needs: [mongo-release, redis-release, rabbitmq-release]
+
+ - name: orchestrator-release
+   namespace: production
+   chart: orchestrator
+   installed: true
+   needs: [rabbitmq-release]

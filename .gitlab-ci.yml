@@ -1,0 +1,169 @@
+include:
+  - template: Dependency-Scanning.gitlab-ci.yml
+
+stages:
+ - build
+ - test
+ - initialize
+ - deploy
+ - destroy
+
+build_backend:
+  stage: build
+  image: docker:20.10.16
+  services:
+    - docker:20.10.16-dind
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
+    - cd backend
+    - docker build -f Dockerfile.prod -t $CI_REGISTRY_IMAGE/backend:latest .
+    - docker push $CI_REGISTRY_IMAGE/backend:latest
+
+build_frontend:
+  stage: build
+  image: docker:20.10.16
+  services:
+    - docker:20.10.16-dind
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
+    - cd frontend
+    - docker build --build-arg REACT_APP_BACKEND_URL=$REACT_APP_BACKEND_URL -f Dockerfile.prod -t $CI_REGISTRY_IMAGE/frontend:latest .
+    - docker push $CI_REGISTRY_IMAGE/frontend:latest
+  rules:
+    - when: always
+  
+build_orchestrator:
+  stage: build
+  image: docker:20.10.16
+  services:
+    - docker:20.10.16-dind
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
+    - cd orchestrator
+    - docker build -f Dockerfile.prod -t $CI_REGISTRY_IMAGE/orchestrator:latest .
+    - docker push $CI_REGISTRY_IMAGE/orchestrator:latest
+
+dependency_scanning:
+  stage: test
+  variables:
+    DS_MAX_DEPTH: 6
+  allow_failure: true
+    
+create_secrets:
+  stage: initialize
+  image: "registry.gitlab.com/gitlab-org/cluster-integration/cluster-applications:v2.1.0"
+  before_script:
+    - chmod 400 "$KUBECONFIG" 
+  script:
+    - kubectl config get-contexts
+    - kubectl config use-context rug-cs/courses/cloud-computing/2024-2025/students/group-18/group-18-project:agent47
+    - gl-ensure-namespace production
+    - |
+      cat <<EOF > kubernetes/rabbitmq/secret.yaml
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: rabbit-secret
+        namespace: production
+      type: Opaque
+      data:
+        rabbitmq-password: $(echo -n $RABBITMQ_PASSWORD | base64)
+      EOF
+    - |
+      cat <<EOF > kubernetes/mongo/secret.yaml
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: mongo-secret
+        namespace: production
+      type: Opaque
+      data:
+        mongodb-root-password: $(echo -n $MONGO_PASSWORD | base64)
+      EOF
+    - |
+      cat <<EOF > kubernetes/backend/templates/secret.yaml
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: backend-secret
+        namespace: production
+      type: Opaque
+      data:
+        BACKEND_PORT: $(echo -n $BACKEND_PORT | base64)
+        SPRING_APPLICATION_NAME: $(echo -n $SPRING_APPLICATION_NAME | base64)
+        SPRING_DATA_MONGODB_AUTHENTICATION_DATABASE: $(echo -n $MONGODB_AUTHENTICATION_DATABASE | base64)
+        SPRING_DATA_MONGODB_DATABASE: $(echo -n $MONGODB_DATABASE | base64)
+        SPRING_DATA_MONGODB_HOST: $(echo -n $MONGODB_HOST | base64)
+        SPRING_DATA_MONGODB_PASSWORD: $(echo -n $MONGO_PASSWORD | base64)
+        SPRING_DATA_MONGODB_PORT: $(echo -n $MONGODB_PORT | base64)
+        SPRING_DATA_MONGODB_USERNAME: $(echo -n $MONGODB_USERNAME | base64)
+        SPRING_DATA_REDIS_HOST: $(echo -n $REDIS_HOST | base64)
+        SPRING_DATA_REDIS_PORT: $(echo -n $REDIS_PORT | base64)
+        SPRING_RABBITMQ_HOST: $(echo -n $RABBITMQ_HOST | base64)
+        SPRING_RABBITMQ_PASSWORD: $(echo -n $RABBITMQ_PASSWORD | base64)
+        SPRING_RABBITMQ_PORT: $(echo -n $RABBITMQ_PORT | base64)
+        SPRING_RABBITMQ_USERNAME: $(echo -n $RABBITMQ_USERNAME | base64)
+      EOF
+    - |
+      cat <<EOF > kubernetes/orchestrator/templates/secret.yaml
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: orch-secret
+        namespace: production
+      type: Opaque
+      data:
+        CODE_BLOCKS_EXCHANGE: $(echo -n $CODE_BLOCKS_EXCHANGE | base64)
+        CODE_QUEUE_NAME: $(echo -n $CODE_QUEUE_NAME | base64)
+        LOGS_EXCHANGE: $(echo -n $LOGS_EXCHANGE | base64)
+        LOGS_ROUTING_KEY: $(echo -n $LOGS_ROUTING_KEY | base64)
+        RABBIT_MQ_HOST: $(echo -n $RABBITMQ_HOST | base64)
+        RABBIT_MQ_PASSWORD: $(echo -n $RABBITMQ_PASSWORD | base64)
+        RABBIT_MQ_PORT: $(echo -n $RABBITMQ_PORT | base64)
+        RABBIT_MQ_UI_PORT: $(echo -n $RABBITMQ_UI_PORT | base64)
+        RABBIT_MQ_USERNAME: $(echo -n $RABBITMQ_USERNAME | base64)
+        RABBIT_MQ_VIRTUAL_HOST: $(echo -n $RABBITMQ_VIRTUAL_HOST | base64)
+      EOF
+    - kubectl apply -f kubernetes/rabbitmq/secret.yaml
+    - kubectl apply -f kubernetes/mongo/secret.yaml
+    - kubectl apply -f kubernetes/backend/templates/secret.yaml
+    - kubectl apply -f kubernetes/orchestrator/templates/secret.yaml
+    - kubectl create secret docker-registry gitlab-registry-secret --docker-server=registry.gitlab.com --docker-username=akr115 --docker-password=$SERBAN_PAT --docker-email=$SERBAN_EMAIL --namespace=production
+  rules:
+    - when: always
+  allow_failure: true
+  
+helm_deploy:
+  stage: deploy
+  image: "registry.gitlab.com/gitlab-org/cluster-integration/cluster-applications:v2.1.0"
+  before_script:
+    - chmod 400 "$KUBECONFIG" 
+  script: 
+    - kubectl config get-contexts
+    - kubectl config use-context rug-cs/courses/cloud-computing/2024-2025/students/group-18/group-18-project:agent47 
+    - cd kubernetes
+    - gl-ensure-namespace production
+    - gl-helmfile --file $CI_PROJECT_DIR/kubernetes/helmfile.yaml apply
+  rules:
+    - when: always
+  dependencies:
+    - create_secrets
+  allow_failure: true
+
+helm_destroy:
+  stage: destroy
+  image: "registry.gitlab.com/gitlab-org/cluster-integration/cluster-applications:v2.1.0"
+  before_script:
+    - chmod 400 "$KUBECONFIG"
+  script:
+    - kubectl config get-contexts
+    - kubectl config use-context rug-cs/courses/cloud-computing/2024-2025/students/group-18/group-18-project:agent47
+    - cd kubernetes
+    - gl-ensure-namespace production
+    - gl-helmfile --file $CI_PROJECT_DIR/kubernetes/helmfile.yaml destroy
+  rules:
+    - when: manual
+
+
+
+  
